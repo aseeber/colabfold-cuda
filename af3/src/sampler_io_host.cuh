@@ -33,10 +33,10 @@
 #endif
 
 // (macros, never spelled out in a head: dev/host_cut.py leaves a function whole whose head says __attribute__)
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__CUDA_ARCH__)
 #define LF_SAMPLER_IO_O3 __attribute__((optimize("O3")))
-#define LF_SAMPLER_IO_AVX2_ATTR __attribute__((target("avx2"), optimize("O3"), noinline))
-#elif defined(__clang__)
+#define LF_SAMPLER_IO_AVX2_ATTR __attribute__((optimize("O3"), target("avx2"), noinline))
+#elif defined(__clang__) && !defined(__CUDA_ARCH__)
 #define LF_SAMPLER_IO_O3
 #define LF_SAMPLER_IO_AVX2_ATTR __attribute__((target("avx2"), noinline))
 #else
@@ -255,9 +255,10 @@ inline float maxSpan(const float* p, int len, float acc, SimdLevel level) noexce
 // token with a frame has a row), infinity where a pair has none
 inline std::vector<double> computePaeMin(const float* pae, int n, int nc, const int* at, const char* frame,
                                          int partsOverride = 0, SimdLevel req = activeSimdLevel()) {
+  if (nc <= 0) return {};
   const size_t cells = (size_t)nc * nc;
   std::vector<double> mn(cells, INFINITY);
-  if (n <= 0 || nc <= 0) return mn;
+  if (n <= 0) return mn;
   const SimdLevel level = clampSimdLevel(req);
   const std::vector<Span> spans = buildSpans(at, n, nc, nullptr);
   const int parts = partsFor(n, partsOverride, matrixjson::hostThreads((size_t)n, 256));
@@ -348,8 +349,8 @@ inline std::vector<double> computeMaxContact(const float* contact, int n, const 
 inline std::vector<double> computeTmRowSums(const float* tmTerm, int n, const ptm::Layout& L,
                                             int partsOverride = 0, SimdLevel req = activeSimdLevel()) {
   const int nc = L.nc();
-  std::vector<double> rows((size_t)std::max(n, 0) * nc, 0.0);
-  if (n <= 0 || nc <= 0) return rows;
+  if (n <= 0 || nc <= 0) return {};
+  std::vector<double> rows((size_t)n * nc, 0.0);
   const SimdLevel level = clampSimdLevel(req);
   const std::vector<Span> spans = buildSpans(L.of.data(), n, nc, nullptr);
   std::vector<int> live;
@@ -460,6 +461,7 @@ inline std::string buildSummaryJson(int nc, const std::vector<std::string>& chai
                                     const std::vector<double>& chainPlddt, const std::vector<double>& paeMin,
                                     double ptm, double iptm, double ranking, double meanPlddt,
                                     bool hasClash, double fractionDisordered, double ptmRna) {
+  if (nc < 0) nc = 0;
   const bool nearest = std::fegetround() == FE_TONEAREST;
   std::string out;
   out.reserve((size_t)nc * nc * 24 + (size_t)nc * 48 + 768);

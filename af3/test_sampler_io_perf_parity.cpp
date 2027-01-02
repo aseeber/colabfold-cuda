@@ -348,6 +348,8 @@ void testMap() {
   check(sio::mapAsymToChain(asym.data(), n, ids) == refAt(asym.data(), n, ids), "mapAsymToChain far apart");
   check(sio::mapAsymToChain(asym.data(), n, few) == refAt(asym.data(), n, few), "mapAsymToChain repeated");
   check(sio::mapAsymToChain(asym.data(), n, {}) == std::vector<int>(n, 0), "mapAsymToChain no chains");
+  check(sio::computePaeMin(nullptr, 0, -1, nullptr, nullptr).empty(), "computePaeMin negative nc");
+  check(sio::computePaeMin(nullptr, 5, -2, nullptr, nullptr).empty(), "computePaeMin negative nc with positive n");
 }
 
 std::string printed(double v) {
