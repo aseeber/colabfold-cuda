@@ -136,6 +136,7 @@ inline std::string buildConfidencesTail(int n, const std::vector<float>& plddtTo
 // A chain's mean atom pLDDT (0 to 100), NaN for one with no atom.
 inline std::vector<double> computeChainPlddt(const std::vector<int>& atomToken, const std::vector<float>& plddtAtom,
                                              const std::vector<float>& atomMask, const std::vector<int>& chainOf, int nc) {
+  if (nc <= 0) return {};
   std::vector<double> sum(nc, 0), cnt(nc, 0), plddt(nc, NAN);
   for (size_t a = 0; a < atomToken.size(); ++a) {
     const int c = chainOf[atomToken[a]];
@@ -158,8 +159,9 @@ struct Summary {
 // The whole of <stem>_summary_confidences.json.
 inline std::string buildSummaryJson(const Summary& s) {
   const bool nearest = roundsToNearest();
+  const size_t nc = s.nc > 0 ? (size_t)s.nc : 0;
   std::string out;
-  out.reserve(((size_t)s.nc * s.nc * 2 + (size_t)s.nc * 3) * 10 + 256);
+  out.reserve((nc * nc * 2 + nc * 3) * 10 + 256);
   auto values = [&](const double* v, size_t n) {
     out += '[';
     for (size_t a = 0; a < n; ++a) { if (a) out += ", "; appendFixed(out, v[a], 4, nearest); }

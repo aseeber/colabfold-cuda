@@ -185,6 +185,7 @@ static void testMin() {
   require(ef2_output::chainPairPaeMin(nullptr, 0, 0, {}, {}).empty(), "no chains");
   require(ef2_post::chainPairPaeMinParallel(nullptr, 300, 0, {}, {}).empty(), "no chains, parallel");
   require(ef2_output::chainPairPaeMin(nullptr, -1, 1, {}, {}).size() == 1, "negative n");
+  require(ef2_post::computeChainPlddt({}, {}, {}, {}, -1).empty(), "negative nc chainPlddt");
   const float special[] = {NAN, -NAN, 0.f, -0.f, INFINITY, -INFINITY, 1e-45f, -1e-45f, FLT_MAX, 1.f};
   for (const int n : {0, 1, 3, 4, 7, 8, 9, 15, 16, 31, 32, 33, 40, 63, 64, 65, 257, 1000}) {
     std::vector<float> pae((size_t)n * n);
