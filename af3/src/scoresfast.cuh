@@ -44,15 +44,27 @@
 
 // A product and its sum are rounded one after the other, as the reference's are, whatever -m flags the unit has. (In macros:
 // dev/host_cut.py keeps a function whole that has an attribute written out in its head.)
-#if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__)
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__) && !defined(__CUDA_ARCH__)
 #define AF3_SCORES_NOFMA __attribute__((optimize("O3", "fp-contract=off")))
-#define AF3_SCORES_AVX2_NOFMA __attribute__((target("avx2"), optimize("O3", "fp-contract=off"), noinline))
-#elif defined(__x86_64__) && defined(__clang__)
+#define AF3_SCORES_AVX2_NOFMA __attribute__((optimize("O3", "fp-contract=off"), target("avx2"), noinline))
+#elif defined(__x86_64__) && defined(__clang__) && !defined(__CUDA_ARCH__)
 #define AF3_SCORES_NOFMA
 #define AF3_SCORES_AVX2_NOFMA __attribute__((target("avx2"), noinline))
 #else
 #define AF3_SCORES_NOFMA AF3_HOST_O3
 #define AF3_SCORES_AVX2_NOFMA
+#endif
+
+// Stop Clang's -ffp-contract=fast backend from fusing a product into a later add (#pragma clang fp contract(off) alone
+// is overridden by -ffp-contract=fast, and <immintrin.h> intrinsics are defined outside the pragma's scope). Zero cost on GCC.
+#if defined(__clang__) && !defined(__CUDA_ARCH__) && (defined(__x86_64__) || defined(__i386__))
+#define AF3_SCORES_NO_CONTRACT(v) __asm__("" : "+x"(v))
+#elif defined(__clang__) && !defined(__CUDA_ARCH__) && defined(__aarch64__)
+#define AF3_SCORES_NO_CONTRACT(v) __asm__("" : "+w"(v))
+#elif defined(__clang__) && !defined(__CUDA_ARCH__)
+#define AF3_SCORES_NO_CONTRACT(v) do { volatile auto _af3_nc = (v); (v) = _af3_nc; } while (0)
+#else
+#define AF3_SCORES_NO_CONTRACT(v) ((void)0)
 #endif
 
 namespace scoresfast {
@@ -136,7 +148,9 @@ AF3_SCORES_AVX2_NOFMA inline int clashScreenAvx2(const double* bx, const double*
     const __m256d ex = _mm256_sub_pd(px, _mm256_loadu_pd(bx + q));
     const __m256d ey = _mm256_sub_pd(py, _mm256_loadu_pd(by + q));
     const __m256d ez = _mm256_sub_pd(pz, _mm256_loadu_pd(bz + q));
-    const __m256d d2 = _mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(ex, ex), _mm256_mul_pd(ey, ey)), _mm256_mul_pd(ez, ez));
+    __m256d xx = _mm256_mul_pd(ex, ex), yy = _mm256_mul_pd(ey, ey), zz = _mm256_mul_pd(ez, ez);
+    AF3_SCORES_NO_CONTRACT(xx); AF3_SCORES_NO_CONTRACT(yy); AF3_SCORES_NO_CONTRACT(zz);
+    const __m256d d2 = _mm256_add_pd(_mm256_add_pd(xx, yy), zz);
     q += 4;
     *bits = _mm256_movemask_pd(_mm256_cmp_pd(d2, vR2, _CMP_LE_OQ));
     if (*bits) break;
@@ -162,7 +176,9 @@ AF3_SCORES_AVX2_NOFMA inline int dsspScreenAvx2(const float* bx, const float* by
       const __m256 ex = _mm256_sub_ps(_mm256_loadu_ps(bx + q), ax);
       const __m256 ey = _mm256_sub_ps(_mm256_loadu_ps(by + q), ay);
       const __m256 ez = _mm256_sub_ps(_mm256_loadu_ps(bz + q), az);
-      const __m256 d2 = _mm256_add_ps(_mm256_add_ps(_mm256_mul_ps(ex, ex), _mm256_mul_ps(ey, ey)), _mm256_mul_ps(ez, ez));
+      __m256 xx = _mm256_mul_ps(ex, ex), yy = _mm256_mul_ps(ey, ey), zz = _mm256_mul_ps(ez, ez);
+      AF3_SCORES_NO_CONTRACT(xx); AF3_SCORES_NO_CONTRACT(yy); AF3_SCORES_NO_CONTRACT(zz);
+      const __m256 d2 = _mm256_add_ps(_mm256_add_ps(xx, yy), zz);
       const __m256 rw = _mm256_add_ps(_mm256_loadu_ps(br + q), water);
       const __m256 test = _mm256_add_ps(var, rw);
       const __m256 in = _mm256_and_ps(_mm256_cmp_ps(d2, _mm256_mul_ps(test, test), _CMP_LT_OQ), _mm256_cmp_ps(d2, vnear, _CMP_GT_OQ));
@@ -180,7 +196,8 @@ AF3_SCORES_AVX2_NOFMA inline int dsspScreenAvx2(const float* bx, const float* by
     }
     for (; q < end; ++q) {
       const float ex = bx[q] - a.x, ey = by[q] - a.y, ez = bz[q] - a.z;
-      const float xx = ex * ex, yy = ey * ey, zz = ez * ez;
+      float xx = ex * ex, yy = ey * ey, zz = ez * ez;
+      AF3_SCORES_NO_CONTRACT(xx); AF3_SCORES_NO_CONTRACT(yy); AF3_SCORES_NO_CONTRACT(zz);
       const float d2 = xx + yy + zz, rw = br[q] + kWater;
       float test = ar + rw;
       test *= test;
@@ -343,7 +360,8 @@ AF3_SCORES_NOFMA inline bool hasClashBins(const std::vector<ScoreAtom>& atoms, c
 #endif
         for (; q < qe; ++q) {
           const double ex = bx[p] - bx[q], ey = by[p] - by[q], ez = bz[p] - bz[q];
-          const double xx = ex * ex, yy = ey * ey, zz = ez * ez;
+          double xx = ex * ex, yy = ey * ey, zz = ez * ez;
+          AF3_SCORES_NO_CONTRACT(xx); AF3_SCORES_NO_CONTRACT(yy); AF3_SCORES_NO_CONTRACT(zz);
           if (xx + yy + zz <= R2 && pair(p, q)) return true;
         }
       }
@@ -357,6 +375,9 @@ AF3_SCORES_NOFMA inline bool hasClashBins(const std::vector<ScoreAtom>& atoms, c
 // every atom against its 27 cells: any rounding mode
 AF3_SCORES_NOFMA inline bool hasClashCells(const std::vector<ScoreAtom>& atoms, const std::vector<ScoreChain>& chains,
                                            const float* x) {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
   struct P { float x, y, z; int chain, seq; };
   std::vector<P> pts;
   pts.reserve(atoms.size());
@@ -403,7 +424,9 @@ AF3_SCORES_NOFMA inline bool hasClashCells(const std::vector<ScoreAtom>& atoms, 
           for (int j = head[h]; j != -1; j = next[j]) {
             const P& pj = pts[j];
             const double ex = (double)pi.x - pj.x, ey = (double)pi.y - pj.y, ez = (double)pi.z - pj.z;
-            const double d2 = ex * ex + ey * ey + ez * ez;
+            double xx = ex * ex, yy = ey * ey, zz = ez * ez;
+            AF3_SCORES_NO_CONTRACT(xx); AF3_SCORES_NO_CONTRACT(yy); AF3_SCORES_NO_CONTRACT(zz);
+            const double d2 = (xx + yy) + zz;
             if (!(d2 <= R2)) continue;
             if (std::abs((int64_t)pi.seq - (int64_t)pj.seq) > 1 || pi.chain != pj.chain) { clash[i] = 1; break; }
           }
@@ -470,7 +493,8 @@ AF3_SCORES_NOFMA inline int dsspScreen(const float* bx, const float* by, const f
   for (int s = 0; s < spans; ++s)
     for (int q = span[s].beg; q < span[s].end; ++q) {
       const float ex = bx[q] - a.x, ey = by[q] - a.y, ez = bz[q] - a.z;
-      const float xx = ex * ex, yy = ey * ey, zz = ez * ez;
+      float xx = ex * ex, yy = ey * ey, zz = ez * ez;
+      AF3_SCORES_NO_CONTRACT(xx); AF3_SCORES_NO_CONTRACT(yy); AF3_SCORES_NO_CONTRACT(zz);
       const float d2 = xx + yy + zz;
       float test = (a.r + kWater) + (br[q] + kWater);
       test *= test;
@@ -608,7 +632,9 @@ AF3_HOST_O3 inline void dsspRange(const DsspAtom* pts, const DsspGrid& G, int lo
           for (int j = G.head[h]; j != -1; j = G.next[j]) {
             const DsspAtom& b = pts[j];
             const float ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z;
-            const float d2 = ex * ex + ey * ey + ez * ez;
+            float xx = ex * ex, yy = ey * ey, zz = ez * ez;
+            AF3_SCORES_NO_CONTRACT(xx); AF3_SCORES_NO_CONTRACT(yy); AF3_SCORES_NO_CONTRACT(zz);
+            const float d2 = (xx + yy) + zz;
             float test = (a.r + kWater) + (b.r + kWater);
             test *= test;
             if (d2 < test && d2 > 0.0001f)

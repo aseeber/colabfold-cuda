@@ -78,6 +78,9 @@ using scoresfast::hashKey64;
 using scoresfast::pdbRoundFast;
 
 REF_FN bool hasClashFast(const std::vector<ScoreAtom>& atoms, const std::vector<ScoreChain>& chains, const float* x) {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
   struct P { float x, y, z; int chain, seq; };
   std::vector<P> pts;
   pts.reserve(atoms.size());
@@ -124,7 +127,9 @@ REF_FN bool hasClashFast(const std::vector<ScoreAtom>& atoms, const std::vector<
           for (int j = head[h]; j != -1; j = next[j]) {
             const P& pj = pts[j];
             const double ex = (double)pi.x - pj.x, ey = (double)pi.y - pj.y, ez = (double)pi.z - pj.z;
-            const double d2 = ex * ex + ey * ey + ez * ez;
+            double xx = ex * ex, yy = ey * ey, zz = ez * ez;
+            AF3_SCORES_NO_CONTRACT(xx); AF3_SCORES_NO_CONTRACT(yy); AF3_SCORES_NO_CONTRACT(zz);
+            const double d2 = (xx + yy) + zz;
             if (!(d2 <= R2)) continue;
             if (std::abs((int64_t)pi.seq - (int64_t)pj.seq) > 1 || pi.chain != pj.chain) { clash[i] = 1; break; }
           }
@@ -139,6 +144,9 @@ REF_FN bool hasClashFast(const std::vector<ScoreAtom>& atoms, const std::vector<
 
 REF_FN void dsspRange(const DsspAtom* pts, const uint64_t* cellKey, const int* head, const int* next,
                       uint32_t hMask, float cellW, int lo, int hi, float* surface) {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
   static const DotsTable D;
 #if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__)
   static const int simdMode = [] {
@@ -170,7 +178,9 @@ REF_FN void dsspRange(const DsspAtom* pts, const uint64_t* cellKey, const int* h
           for (int j = head[h]; j != -1; j = next[j]) {
             const DsspAtom& b = pts[j];
             const float ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z;
-            const float d2 = ex * ex + ey * ey + ez * ez;
+            float xx = ex * ex, yy = ey * ey, zz = ez * ez;
+            AF3_SCORES_NO_CONTRACT(xx); AF3_SCORES_NO_CONTRACT(yy); AF3_SCORES_NO_CONTRACT(zz);
+            const float d2 = (xx + yy) + zz;
             float test = (a.r + kWater) + (b.r + kWater);
             test *= test;
             if (d2 < test && d2 > 0.0001f)
